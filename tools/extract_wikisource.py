@@ -28,9 +28,9 @@ for k, p in enumerate(parts, 1):
         clean = re.sub(r"\s+", "", clean)
         if clean:
             paras.append(clean)
-    for k in ("此清朝作品", "取自“"):  # 去掉卷页末尾的维基文库页脚
-        if k in comment:
-            comment = comment[: comment.index(k)].strip()
+    for mark in ("此清朝作品", "取自“"):  # 去掉卷页末尾的维基文库页脚
+        if mark in comment:
+            comment = comment[: comment.index(mark)].strip()
     json.dump({"title": title, "paras": paras, "notes": notes, "comment": comment},
               open(f"{out}/{k:02d}.json", "w"), ensure_ascii=False, indent=1)
     print(k, title, sum(map(len, paras)), "字", len(notes), "注")
