@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>古文观止 · 文白对照</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="brand">古文观止<span>文白对照</span></div>
+    <div class="controls">
+      <label><input type="checkbox" id="opt-pinyin" checked /> 注音</label>
+      <label><input type="checkbox" id="opt-tags" checked /> 标出特殊用法</label>
+      <div class="seg" role="group" aria-label="显示">
+        <button data-view="both" class="on">对照</button>
+        <button data-view="orig">原文</button>
+        <button data-view="trans">译文</button>
+      </div>
+    </div>
+  </header>
+
+  <main id="app"></main>
+
+  <div id="tip" class="tip" role="tooltip" hidden></div>
+
+  <!-- 文章数据：每篇一个文件 -->
+  <script src="data/articles/taohuayuanji.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
