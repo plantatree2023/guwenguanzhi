@@ -1,44 +1,54 @@
 (function () {
   "use strict";
 
-  const DB = (window.GWGZ && window.GWGZ.articles) || {};
-  const app = document.getElementById("app");
-  const tip = document.getElementById("tip");
+  const G = (window.GWGZ = window.GWGZ || { articles: {} });
+  const DB = G.articles;
+  const CATALOG = G.catalog || [];
+  const DONE = new Set(G.done || []);
+
+  const $ = (id) => document.getElementById(id);
+  const app = $("app");
+  const tip = $("tip");
 
   const esc = (s) =>
-    String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
-  // 统一 token 结构：字符串 = 标点；数组 = [text, gloss, opts]
+  // 目录扁平化：id -> {id, src, title, juan, juanIdx}
+  const FLAT = [];
+  CATALOG.forEach((j, ji) => j.items.forEach(([id, src, title]) => FLAT.push({ id, src, title, juan: j.juan, ji })));
+  const META = new Map(FLAT.map((x) => [x.id, x]));
+
+  let current = null; // 当前文章 id
+
+  /* ═════════════ 文章渲染 ═════════════ */
+
   function norm(tok) {
     if (typeof tok === "string") return { punct: true, text: tok };
     const [text, gloss, opts] = tok;
     return Object.assign({ text, gloss }, opts || {});
   }
 
-  // 注音：拼音按空格切分，与字数一致时逐字标注，否则整词标在上方
   function rubyHTML(text, py) {
     if (!py) return esc(text);
     const chars = Array.from(text);
     const parts = py.trim().split(/\s+/);
-    if (parts.length === chars.length) {
+    if (parts.length === chars.length)
       return chars.map((c, i) => `<ruby>${esc(c)}<rt>${esc(parts[i])}</rt></ruby>`).join("");
-    }
-    if (parts.length === 1 && chars.length > 1) {
-      // 只给出一个读音时，标在难字上（取最后一个字）
+    if (parts.length === 1 && chars.length > 1)
       return esc(chars.slice(0, -1).join("")) + `<ruby>${esc(chars[chars.length - 1])}<rt>${esc(py)}</rt></ruby>`;
-    }
     return `<ruby>${esc(text)}<rt>${esc(py)}</rt></ruby>`;
   }
 
-  function render(article) {
-    document.title = `${article.title} · 古文观止文白对照`;
+  let tokens = [];
+  let index = new Map();
 
-    // 建索引：同一字词在本文中的所有义项（用于"一词多义"提示）
-    const index = new Map(); // text -> [{gloss, id}]
-    const tokens = []; // id -> token
+  function renderArticle(a) {
+    document.title = `${a.title} · 古文观止文白对照`;
+    tokens = [];
+    index = new Map();
     let sNo = 0;
 
-    const paraHTML = article.paragraphs
+    const paraHTML = a.paragraphs
       .map((para) => {
         const rows = para
           .map((s) => {
@@ -65,133 +75,451 @@
       })
       .join("");
 
+    // 上一篇 / 下一篇（只在已完成篇目间跳转）
+    const doneList = FLAT.filter((x) => DONE.has(x.id));
+    const k = doneList.findIndex((x) => x.id === a.id);
+    const prev = doneList[k - 1], next = doneList[k + 1];
+    const meta = META.get(a.id);
+
     app.innerHTML = `
       <div class="article-head">
-        <div class="juan">${esc(article.juan)}</div>
-        <h1>${esc(article.title)}</h1>
-        <div class="byline">〔${esc(article.dynasty)}〕${esc(article.author)}</div>
+        <div class="juan">${esc(meta ? meta.juan : a.juan)}${meta ? ` · 第 ${meta.id.split("-")[1] * 1} 篇` : ""}</div>
+        <h1>${esc(a.title)}</h1>
+        <div class="byline">${a.source ? esc(a.source) + "　" : ""}${a.dynasty ? `〔${esc(a.dynasty)}〕` : ""}${esc(a.author || "")}</div>
       </div>
       <div class="intro">
-        <section><h3>作者</h3><p>${esc(article.intro.author)}</p></section>
-        <section><h3>题解</h3><p>${esc(article.intro.background)}</p></section>
+        ${a.intro.author ? `<section><h3>${a.intro.authorLabel ? esc(a.intro.authorLabel) : "作者"}</h3><p>${esc(a.intro.author)}</p></section>` : ""}
+        <section><h3>题解</h3><p>${esc(a.intro.background)}</p></section>
       </div>
       <div class="legend">
         <span><i class="l-tongjia"></i>通假字</span>
         <span><i class="l-gujin"></i>古今异义</span>
         <span><i class="l-huoyong"></i>词类活用</span>
         <span><i class="l-duoyi"></i>一词多义</span>
-        <span>· 悬停（手机上点按）查看释义，同一字词会一并高亮</span>
+        <span>· 悬停（手机点按）看释义；选中文字可提交反馈</span>
       </div>
       <div class="col-heads"><div class="h-orig">原　文</div><div class="h-trans">译　文</div></div>
       ${paraHTML}
+      ${a.comment ? `<div class="intro" style="margin-top:28px"><section style="grid-column:1/-1"><h3>${esc(a.comment.label || "评点")}</h3><p>${esc(a.comment.text)}</p></section></div>` : ""}
       <div class="sources">
         <h3>版本与出处</h3>
-        <ul>${article.sources.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>
-      </div>`;
-
-    bind(tokens, index);
+        <ul>${a.sources.map((s) => `<li>${esc(s)}</li>`).join("")}</ul>
+      </div>
+      <nav class="pager">
+        ${prev ? `<a class="prev" href="#${prev.id}"><small>上一篇</small>${esc(prev.title)}</a>` : "<span></span>"}
+        ${next ? `<a class="next" href="#${next.id}"><small>下一篇</small>${esc(next.title)}</a>` : "<span></span>"}
+      </nav>`;
+    markRowsWithFeedback();
+    window.scrollTo(0, 0);
   }
 
-  // ── 交互 ──
-  function bind(tokens, index) {
-    let pinned = null;
-
-    function tipHTML(t, id) {
-      let h = `<div><span class="t-word">${esc(t.text)}</span>`;
-      if (t.py) h += `<span class="t-py">${esc(t.py)}</span>`;
-      if (t.tag) h += `<span class="t-tag" data-tag="${esc(t.tag)}">${esc(t.tag)}</span>`;
-      h += `</div><div class="t-gloss">${esc(t.gloss)}</div>`;
-      if (t.note) h += `<div class="t-note">${esc(t.note)}</div>`;
-
-      // 本文中同一字词的其他不同义项
-      const others = (index.get(t.text) || []).filter((o) => o.id !== id && o.gloss !== t.gloss);
-      const seen = new Set();
-      const uniq = others.filter((o) => (seen.has(o.gloss) ? false : seen.add(o.gloss)));
-      if (uniq.length) {
-        h += `<div class="t-also">本文另见：` +
-          uniq.map((o) => `<div>第${o.sNo}句 <b>${esc(t.text)}</b>：${esc(o.gloss)}</div>`).join("") +
-          `</div>`;
-      }
-      return h;
-    }
-
-    function place(el) {
-      const r = el.getBoundingClientRect();
-      tip.hidden = false;
-      const tw = tip.offsetWidth, th = tip.offsetHeight;
-      let left = r.left + window.scrollX + r.width / 2 - tw / 2;
-      left = Math.max(8 + window.scrollX, Math.min(left, window.scrollX + document.documentElement.clientWidth - tw - 8));
-      let top = r.top + window.scrollY - th - 10;
-      if (r.top - th - 10 < 56) top = r.bottom + window.scrollY + 10; // 上方空间不够（含顶栏）就放下面
-      tip.style.left = left + "px";
-      tip.style.top = top + "px";
-    }
-
-    function clearHi() {
-      document.querySelectorAll(".w.active, .w.same").forEach((n) => n.classList.remove("active", "same"));
-      document.querySelectorAll(".row.hi").forEach((n) => n.classList.remove("hi"));
-    }
-
-    function show(el) {
-      const id = +el.dataset.id;
-      const t = tokens[id];
-      clearHi();
-      el.classList.add("active");
-      el.closest(".row").classList.add("hi");
-      (index.get(t.text) || []).forEach((o) => {
-        if (o.id !== id) document.querySelector(`.w[data-id="${o.id}"]`).classList.add("same");
-      });
-      tip.innerHTML = tipHTML(t, id);
-      place(el);
-    }
-
-    function hide() {
-      if (pinned) return;
-      tip.hidden = true;
-      clearHi();
-    }
-
-    app.addEventListener("mouseover", (e) => {
-      if (pinned) return;
-      const w = e.target.closest(".w");
-      if (w) return show(w);
-      const row = e.target.closest(".row");
-      document.querySelectorAll(".row.hi").forEach((n) => n !== row && n.classList.remove("hi"));
-      if (row) row.classList.add("hi");
-    });
-    app.addEventListener("mouseout", (e) => {
-      if (e.target.closest(".w") && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest(".w"))) hide();
-      if (!e.relatedTarget || !app.contains(e.relatedTarget)) { if (!pinned) clearHi(); }
-    });
-
-    // 点击 / 点按：固定显示（手机上没有悬停）
-    document.addEventListener("click", (e) => {
-      const w = e.target.closest(".w");
-      if (w) {
-        if (pinned === w) { pinned = null; tip.classList.remove("pinned"); hide(); return; }
-        pinned = null;
-        show(w);
-        pinned = w;
-        tip.classList.add("pinned");
-        return;
-      }
-      if (!e.target.closest("#tip")) { pinned = null; tip.classList.remove("pinned"); hide(); }
-    });
-
-    // 键盘
-    app.addEventListener("focusin", (e) => { const w = e.target.closest(".w"); if (w && !pinned) show(w); });
-    app.addEventListener("focusout", () => hide());
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape") { pinned = null; tip.classList.remove("pinned"); hide(); }
-    });
-    window.addEventListener("resize", () => { const a = document.querySelector(".w.active"); if (a && !tip.hidden) place(a); });
+  function renderPending(id) {
+    const m = META.get(id);
+    document.title = "古文观止 · 文白对照";
+    app.innerHTML = `<div class="article-head"><div class="juan">${esc(m ? m.juan : "")}</div>
+      <h1>${esc(m ? m.title : "未找到")}</h1><div class="byline">${esc(m ? m.src : "")}</div></div>
+      <p style="text-align:center;color:var(--muted)">这一篇还在制作中。<a href="#">返回目录</a></p>`;
   }
 
-  // ── 顶栏开关 ──
+  /* ═════════════ 目录 ═════════════ */
+
+  function tocHTML(q, onlyDone) {
+    q = (q || "").trim();
+    return CATALOG.map((j) => {
+      const items = j.items.filter(([id, src, title]) => (!onlyDone || DONE.has(id)) && (!q || title.includes(q) || src.includes(q)));
+      if (!items.length) return "";
+      const n = j.items.filter(([id]) => DONE.has(id)).length;
+      return `<div class="toc-juan"><h4>${esc(j.juan)}<small>${n}/${j.items.length}</small></h4>${items
+        .map(([id, src, title]) => {
+          const d = DONE.has(id);
+          return `<a class="toc-item${d ? " done" : ""}${id === current ? " cur" : ""}" href="#${id}"><span class="src">${esc(src)}</span>${esc(title)}${d ? "" : '<span class="soon">待做</span>'}</a>`;
+        })
+        .join("")}</div>`;
+    }).join("") || `<p class="fb-empty">没有找到</p>`;
+  }
+
+  function renderTocDrawer() {
+    $("toc-list").innerHTML = tocHTML($("toc-q").value, $("toc-done").checked);
+  }
+
+  function renderHome() {
+    current = null;
+    document.title = "古文观止 · 文白对照";
+    const total = FLAT.length, done = FLAT.filter((x) => DONE.has(x.id)).length;
+    app.innerHTML = `<div class="home">
+      <h1>古文观止</h1>
+      <p class="sub">〔清〕吴楚材　吴调侯 选编 · 十二卷 二百二十二篇</p>
+      <div class="progress"><div class="bar"><i style="width:${(done / total) * 100}%"></i></div>
+        <p>已完成文白对照 ${done} / ${total} 篇</p></div>
+      <div class="home-grid">${tocHTML("", false)}</div></div>`;
+    window.scrollTo(0, 0);
+  }
+
+  /* ═════════════ 路由 ═════════════ */
+
+  function loadArticle(id, cb) {
+    if (DB[id]) return cb(DB[id]);
+    const s = document.createElement("script");
+    s.src = `data/articles/${id}.js`;
+    s.onload = () => cb(DB[id] || null);
+    s.onerror = () => cb(null);
+    document.body.appendChild(s);
+  }
+
+  function route() {
+    closeDrawers();
+    hideTip(true);
+    const id = decodeURIComponent(location.hash.slice(1));
+    if (!id || !META.has(id)) return renderHome();
+    current = id;
+    if (!DONE.has(id)) return renderPending(id);
+    app.innerHTML = `<p style="text-align:center;color:var(--muted);margin-top:80px">加载中……</p>`;
+    loadArticle(id, (a) => (current === id ? (a ? renderArticle(a) : renderPending(id)) : 0));
+  }
+
+  /* ═════════════ 抽屉 ═════════════ */
+
+  function openDrawer(name) {
+    closeDrawers();
+    $(name).hidden = false;
+    $("scrim").hidden = false;
+    if (name === "toc") {
+      renderTocDrawer();
+      const cur = $("toc-list").querySelector(".cur");
+      if (cur) cur.scrollIntoView({ block: "center" });
+    }
+    if (name === "fbpanel") renderFbList();
+  }
+  function closeDrawers() {
+    ["toc", "fbpanel"].forEach((n) => ($(n).hidden = true));
+    $("scrim").hidden = true;
+  }
+
+  /* ═════════════ 悬浮注释 ═════════════ */
+
+  let pinned = null;
+
+  function tipHTML(t, id) {
+    let h = `<div><span class="t-word">${esc(t.text)}</span>`;
+    if (t.py) h += `<span class="t-py">${esc(t.py)}</span>`;
+    if (t.tag) h += `<span class="t-tag" data-tag="${esc(t.tag)}">${esc(t.tag)}</span>`;
+    h += `</div><div class="t-gloss">${esc(t.gloss)}</div>`;
+    if (t.note) h += `<div class="t-note">${esc(t.note)}</div>`;
+    const seen = new Set([t.gloss]);
+    const others = (index.get(t.text) || []).filter((o) => o.id !== id && !seen.has(o.gloss) && seen.add(o.gloss));
+    if (others.length)
+      h += `<div class="t-also">本文另见：${others.map((o) => `<div>第${o.sNo}句 <b>${esc(t.text)}</b>：${esc(o.gloss)}</div>`).join("")}</div>`;
+    h += `<div class="t-fb"><button type="button" data-fbword="${id}">✎ 反馈这个词</button></div>`;
+    return h;
+  }
+
+  function placeNear(el, rect) {
+    const r = rect || el.getBoundingClientRect();
+    tip.hidden = false;
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let left = r.left + scrollX + r.width / 2 - tw / 2;
+    left = Math.max(8 + scrollX, Math.min(left, scrollX + document.documentElement.clientWidth - tw - 8));
+    let top = r.top + scrollY - th - 10;
+    if (r.top - th - 10 < 60) top = r.bottom + scrollY + 10;
+    tip.style.left = left + "px";
+    tip.style.top = top + "px";
+  }
+
+  function clearHi() {
+    document.querySelectorAll(".w.active, .w.same").forEach((n) => n.classList.remove("active", "same"));
+    document.querySelectorAll(".row.hi").forEach((n) => n.classList.remove("hi"));
+  }
+
+  function showTip(el) {
+    const id = +el.dataset.id;
+    const t = tokens[id];
+    clearHi();
+    el.classList.add("active");
+    el.closest(".row").classList.add("hi");
+    (index.get(t.text) || []).forEach((o) => {
+      if (o.id !== id) { const n = document.querySelector(`.w[data-id="${o.id}"]`); if (n) n.classList.add("same"); }
+    });
+    tip.innerHTML = tipHTML(t, id);
+    placeNear(el);
+  }
+
+  function hideTip(force) {
+    if (pinned && !force) return;
+    pinned = null;
+    tip.classList.remove("pinned");
+    tip.hidden = true;
+    clearHi();
+  }
+
+  app.addEventListener("mouseover", (e) => {
+    if (pinned) return;
+    const w = e.target.closest(".w");
+    if (w) return showTip(w);
+    const row = e.target.closest(".row");
+    document.querySelectorAll(".row.hi").forEach((n) => n !== row && n.classList.remove("hi"));
+    if (row) row.classList.add("hi");
+  });
+  app.addEventListener("mouseout", (e) => {
+    const to = e.relatedTarget;
+    if (e.target.closest(".w") && !(to && to.closest && (to.closest(".w") || to.closest("#tip")))) hideTip();
+    if (!to || !app.contains(to)) if (!pinned) clearHi();
+  });
+
+  document.addEventListener("click", (e) => {
+    const fbw = e.target.closest("[data-fbword]");
+    if (fbw) {
+      const t = tokens[+fbw.dataset.fbword];
+      openFbForm({ side: "原文", s: String(t.sNo), quote: t.text, gloss: t.gloss });
+      hideTip(true);
+      return;
+    }
+    const w = e.target.closest(".w");
+    if (w && !hasSelection()) {
+      if (pinned === w) return hideTip(true);
+      pinned = null;
+      showTip(w);
+      pinned = w;
+      tip.classList.add("pinned");
+      return;
+    }
+    if (!e.target.closest("#tip")) hideTip(true);
+  });
+  app.addEventListener("focusin", (e) => { const w = e.target.closest(".w"); if (w && !pinned) showTip(w); });
+  app.addEventListener("focusout", () => hideTip());
+  window.addEventListener("resize", () => { const a = document.querySelector(".w.active"); if (a && !tip.hidden) placeNear(a); });
+
+  /* ═════════════ 反馈：选中文字 ═════════════ */
+
+  const selBtn = $("sel-fb");
+  let selCtx = null;
+
+  function hasSelection() {
+    const s = getSelection();
+    return s && !s.isCollapsed && s.toString().trim().length > 0;
+  }
+
+  // 去掉拼音 <rt> 和句号角标后的纯文字
+  function rangeText(range) {
+    const frag = range.cloneContents();
+    frag.querySelectorAll("rt, .no").forEach((n) => n.remove());
+    return frag.textContent.replace(/\s+/g, "").trim();
+  }
+
+  function selectionContext() {
+    if (!hasSelection()) return null;
+    const sel = getSelection();
+    const range = sel.getRangeAt(0);
+    const node = (n) => (n.nodeType === 1 ? n : n.parentElement);
+    const a = node(range.startContainer), b = node(range.endContainer);
+    const colA = a && a.closest(".orig, .trans"), colB = b && b.closest(".orig, .trans");
+    if (!colA || !colB || !app.contains(colA)) return null;
+    const side = colA.classList.contains("orig") ? "原文" : "译文";
+    const sA = colA.closest(".row").dataset.s, sB = colB.closest(".row").dataset.s;
+    const quote = rangeText(range);
+    if (!quote) return null;
+    return { side, s: sA === sB ? sA : `${sA}-${sB}`, quote, rect: range.getBoundingClientRect() };
+  }
+
+  let selTimer = 0;
+  document.addEventListener("selectionchange", () => {
+    clearTimeout(selTimer);
+    selTimer = setTimeout(() => {
+      selCtx = selectionContext();
+      if (!selCtx) return (selBtn.hidden = true);
+      const r = selCtx.rect;
+      selBtn.hidden = false;
+      const bw = selBtn.offsetWidth;
+      selBtn.style.left = Math.max(8, Math.min(r.right + scrollX - bw, scrollX + document.documentElement.clientWidth - bw - 8)) + "px";
+      selBtn.style.top = r.bottom + scrollY + 8 + "px";
+    }, 120);
+  });
+  selBtn.addEventListener("mousedown", (e) => e.preventDefault()); // 不让按钮抢走选区
+  selBtn.addEventListener("click", () => {
+    if (!selCtx) return;
+    const { side, s, quote } = selCtx;
+    selBtn.hidden = true;
+    openFbForm({ side, s, quote });
+  });
+
+  /* ═════════════ 反馈：表单 ═════════════ */
+
+  const dlg = $("fbdlg");
+  let draft = null;
+
+  function openFbForm(ctx) {
+    if (!current || !DB[current]) return;
+    draft = ctx;
+    const a = DB[current];
+    $("fb-where").textContent = `《${a.title}》 · 第 ${ctx.s} 句 · ${ctx.side}${ctx.gloss ? ` · 现释义：${ctx.gloss}` : ""}`;
+    $("fb-quote").value = ctx.quote;
+    $("fb-text").value = "";
+    const def = ctx.side === "译文" ? "译文不准" : ctx.gloss ? "注释有误" : "分词不当";
+    dlg.querySelectorAll('input[name="kind"]').forEach((r) => (r.checked = r.value === def));
+    if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
+    setTimeout(() => $("fb-text").focus(), 30);
+  }
+  $("fb-cancel").addEventListener("click", () => dlg.close());
+  $("fbform").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!draft) return;
+    const a = DB[current];
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const rec = {
+      article: current,
+      title: a.title,
+      s: draft.s,
+      side: draft.side,
+      quote: $("fb-quote").value.trim(),
+      gloss: draft.gloss || "",
+      kind: (dlg.querySelector('input[name="kind"]:checked') || {}).value || "其他",
+      text: $("fb-text").value.trim(),
+      status: "open",
+      at: `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`,
+      ts: now.getTime(),
+    };
+    if (!rec.text && !rec.quote) return;
+    $("fb-submit").disabled = true;
+    try {
+      await store.add(rec);
+      dlg.close();
+      getSelection().removeAllRanges();
+      toast(store.mode === "db" ? "已保存反馈" : "已保存在本机浏览器");
+    } catch (err) {
+      toast("保存失败：" + (err && (err.message || err.code) || "未知错误"));
+    } finally {
+      $("fb-submit").disabled = false;
+    }
+  });
+
+  /* ═════════════ 反馈：存储 ═════════════ */
+  // 优先存到 artifact 数据库（claude.use("db")，集合 feedback）；不可用时存 localStorage。
+
+  const LS_KEY = "gwgz.feedback.v1";
+  const lsRead = () => { try { return JSON.parse(localStorage.getItem(LS_KEY) || "[]"); } catch (e) { return []; } };
+  const lsWrite = (arr) => { try { localStorage.setItem(LS_KEY, JSON.stringify(arr)); } catch (e) {} };
+
+  const store = {
+    mode: "local",
+    items: lsRead().map((x) => Object.assign({ _id: "l" + x.ts }, x)),
+    db: null,
+    async add(rec) {
+      if (this.db) return void (await this.db.collection("feedback").add(rec));
+      const arr = lsRead(); arr.push(rec); lsWrite(arr);
+      this.items.push(Object.assign({ _id: "l" + rec.ts }, rec));
+      onStoreChange();
+    },
+    async remove(_id) {
+      if (this.db && !_id.startsWith("l")) return void (await this.db.doc("feedback/" + _id).delete());
+      const ts = +_id.slice(1);
+      lsWrite(lsRead().filter((x) => x.ts !== ts));
+      this.items = this.items.filter((x) => x._id !== _id);
+      onStoreChange();
+    },
+    async toggle(_id) {
+      const it = this.items.find((x) => x._id === _id);
+      if (!it) return;
+      const status = it.status === "done" ? "open" : "done";
+      if (this.db && !_id.startsWith("l")) return void (await this.db.doc("feedback/" + _id).update({ status }));
+      lsWrite(lsRead().map((x) => (x.ts === it.ts ? Object.assign({}, x, { status }) : x)));
+      it.status = status;
+      onStoreChange();
+    },
+  };
+
+  function onStoreChange() {
+    const open = store.items.filter((x) => x.status !== "done");
+    $("fb-count").textContent = open.length;
+    markRowsWithFeedback();
+    if (!$("fbpanel").hidden) renderFbList();
+  }
+
+  function markRowsWithFeedback() {
+    const set = new Set();
+    store.items.filter((x) => x.article === current && x.status !== "done").forEach((x) => {
+      const [a, b] = String(x.s).split("-").map(Number);
+      for (let i = a; i <= (b || a); i++) set.add(String(i));
+    });
+    document.querySelectorAll(".row").forEach((r) => r.classList.toggle("has-fb", set.has(r.dataset.s)));
+  }
+
+  let fbScope = "this";
+  function renderFbList() {
+    $("fb-store").textContent =
+      store.mode === "db" ? "反馈保存在本页面的数据库中，Claude 可以直接读取并据此修改。" : "当前反馈只保存在本机浏览器里；在 claude.ai 打开本页时会同步到数据库。";
+    let list = store.items.slice().sort((a, b) => b.ts - a.ts);
+    if (fbScope === "this") list = list.filter((x) => x.article === current);
+    if (!list.length) {
+      $("fb-list").innerHTML = `<p class="fb-empty">${fbScope === "this" ? "本篇还没有反馈。<br>在原文或译文里选中文字，点“✎ 反馈”即可添加。" : "还没有反馈。"}</p>`;
+      return;
+    }
+    $("fb-list").innerHTML = list
+      .map(
+        (x) => `<div class="fb-item${x.status === "done" ? " done" : ""}">
+        <div class="meta"><span class="kind">${esc(x.kind)}</span><a href="#${esc(x.article)}">《${esc(x.title)}》</a><span>第${esc(x.s)}句 · ${esc(x.side)}</span><span style="margin-left:auto">${esc(x.at)}</span></div>
+        ${x.quote ? `<div class="quote">${esc(x.quote)}</div>` : ""}
+        ${x.gloss ? `<div class="meta">现释义：${esc(x.gloss)}</div>` : ""}
+        ${x.text ? `<div class="text">${esc(x.text)}</div>` : ""}
+        <div class="ops"><button data-fbtoggle="${esc(x._id)}">${x.status === "done" ? "标为未处理" : "标为已处理"}</button><button data-fbdel="${esc(x._id)}">删除</button></div>
+      </div>`
+      )
+      .join("");
+  }
+
+  $("fb-list").addEventListener("click", async (e) => {
+    const d = e.target.closest("[data-fbdel]"), t = e.target.closest("[data-fbtoggle]");
+    try {
+      if (d) await store.remove(d.dataset.fbdel);
+      if (t) await store.toggle(t.dataset.fbtoggle);
+    } catch (err) { toast("操作失败"); }
+  });
+  document.querySelectorAll("[data-fbscope]").forEach((b) =>
+    b.addEventListener("click", () => {
+      fbScope = b.dataset.fbscope;
+      document.querySelectorAll("[data-fbscope]").forEach((x) => x.classList.toggle("on", x === b));
+      renderFbList();
+    })
+  );
+  $("fb-copy").addEventListener("click", async () => {
+    const data = store.items.map(({ _id, ...x }) => x);
+    try { await navigator.clipboard.writeText(JSON.stringify(data, null, 2)); toast(`已复制 ${data.length} 条反馈`); }
+    catch (e) { toast("复制失败，请在 claude.ai 打开本页"); }
+  });
+
+  // 连接数据库
+  (async () => {
+    if (!window.claude || !window.claude.use) return;
+    let db = null;
+    try { db = await window.claude.use("db"); } catch (e) { db = null; }
+    if (!db) return;
+    store.db = db;
+    store.mode = "db";
+    // 把之前存在本机的反馈搬进数据库
+    const local = lsRead();
+    for (const rec of local) { try { await db.collection("feedback").add(rec); } catch (e) { break; } }
+    if (local.length) lsWrite([]);
+    db.collection("feedback").onSnapshot(
+      (snap) => {
+        store.items = snap.docs.map((d) => Object.assign({ _id: d.id }, d.data()));
+        onStoreChange();
+      },
+      () => { store.mode = "local"; store.db = null; }
+    );
+  })();
+
+  /* ═════════════ 顶栏与杂项 ═════════════ */
+
+  function toast(msg) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => (t.hidden = true), 2200);
+  }
+
   function setupControls() {
     const body = document.body;
-    const py = document.getElementById("opt-pinyin");
-    const tags = document.getElementById("opt-tags");
+    const py = $("opt-pinyin"), tags = $("opt-tags");
     const sync = () => {
       body.classList.toggle("no-pinyin", !py.checked);
       body.classList.toggle("show-tags", tags.checked);
@@ -199,20 +527,26 @@
     py.addEventListener("change", sync);
     tags.addEventListener("change", sync);
     sync();
-
-    document.querySelectorAll(".seg button").forEach((b) =>
+    document.querySelectorAll(".seg [data-view]").forEach((b) =>
       b.addEventListener("click", () => {
-        document.querySelectorAll(".seg button").forEach((x) => x.classList.toggle("on", x === b));
+        document.querySelectorAll(".seg [data-view]").forEach((x) => x.classList.toggle("on", x === b));
         body.classList.remove("view-both", "view-orig", "view-trans");
         body.classList.add("view-" + b.dataset.view);
       })
     );
+    $("btn-toc").addEventListener("click", () => ($("toc").hidden ? openDrawer("toc") : closeDrawers()));
+    $("btn-fb").addEventListener("click", () => ($("fbpanel").hidden ? openDrawer("fbpanel") : closeDrawers()));
+    $("scrim").addEventListener("click", closeDrawers);
+    document.querySelectorAll("[data-close]").forEach((b) => b.addEventListener("click", closeDrawers));
+    $("toc-q").addEventListener("input", renderTocDrawer);
+    $("toc-done").addEventListener("change", renderTocDrawer);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { hideTip(true); closeDrawers(); }
+    });
   }
 
-  // ── 路由：?a=文章id，默认第一篇 ──
-  const params = new URLSearchParams(location.search);
-  const id = params.get("a") || Object.keys(DB)[0];
   setupControls();
-  if (DB[id]) render(DB[id]);
-  else app.innerHTML = `<p>未找到文章：${esc(id || "")}</p>`;
+  onStoreChange();
+  window.addEventListener("hashchange", route);
+  route();
 })();

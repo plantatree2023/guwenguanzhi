@@ -13,8 +13,8 @@
  *           课本未注的常用字词，按常见义补释。
  * 译文：依据上述注释直译，力求字字有着落，不是出版物原文。
  */
-(window.GWGZ = window.GWGZ || { articles: {} }).articles["taohuayuanji"] = {
-  id: "taohuayuanji",
+(window.GWGZ = window.GWGZ || { articles: {} }).articles["j7-04"] = {
+  id: "j7-04",
   title: "桃花源记",
   author: "陶渊明",
   dynasty: "东晋",

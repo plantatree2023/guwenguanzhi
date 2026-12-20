@@ -4,29 +4,85 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>古文观止 · 文白对照</title>
-  <meta name="claude:search" content="《古文观止》文白对照阅读页，示范篇为陶渊明《桃花源记》。左栏原文按意群加下划线，悬停或点按显示注音、释义与注释；右栏为逐句对齐的白话译文。可切换注音、特殊用法标记，以及对照、原文、译文三种视图。" />
+  <meta name="claude:search" content="《古文观止》文白对照阅读，按全书十二卷二百二十二篇编排目录。左栏原文按意群加下划线，悬停或点按显示注音、释义与注释；右栏为逐句对齐的白话译文。可选中原文或译文提交反馈，切换注音、特殊用法标记和对照、原文、译文视图。" />
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
   <header class="site-header">
-    <div class="brand">古文观止<span>文白对照</span></div>
+    <button id="btn-toc" class="icon-btn" aria-label="目录" title="目录">☰ <span>目录</span></button>
+    <a class="brand" href="#">古文观止<span>文白对照</span></a>
     <div class="controls">
       <label><input type="checkbox" id="opt-pinyin" checked /> 注音</label>
-      <label><input type="checkbox" id="opt-tags" checked /> 标出特殊用法</label>
+      <label><input type="checkbox" id="opt-tags" checked /> 特殊用法</label>
       <div class="seg" role="group" aria-label="显示">
         <button data-view="both" class="on">对照</button>
         <button data-view="orig">原文</button>
         <button data-view="trans">译文</button>
       </div>
+      <button id="btn-fb" class="fb-btn" title="查看反馈">反馈 <b id="fb-count">0</b></button>
     </div>
   </header>
+
+  <!-- 目录抽屉 -->
+  <aside id="toc" class="drawer left" aria-label="目录" hidden>
+    <div class="drawer-head">
+      <b>目录</b>
+      <input id="toc-q" type="search" placeholder="搜索篇名或作者" />
+      <label class="only-done"><input type="checkbox" id="toc-done" /> 只看已完成</label>
+      <button class="x" data-close="toc" aria-label="关闭">×</button>
+    </div>
+    <div id="toc-list" class="drawer-body"></div>
+  </aside>
+
+  <!-- 反馈列表抽屉 -->
+  <aside id="fbpanel" class="drawer right" aria-label="反馈" hidden>
+    <div class="drawer-head">
+      <b>反馈</b>
+      <div class="seg small" role="group">
+        <button data-fbscope="this" class="on">本篇</button>
+        <button data-fbscope="all">全部</button>
+      </div>
+      <button id="fb-copy" class="ghost">复制 JSON</button>
+      <button class="x" data-close="fbpanel" aria-label="关闭">×</button>
+    </div>
+    <p id="fb-store" class="fb-store"></p>
+    <div id="fb-list" class="drawer-body"></div>
+  </aside>
+  <div id="scrim" class="scrim" hidden></div>
 
   <main id="app"></main>
 
   <div id="tip" class="tip" role="tooltip" hidden></div>
+  <button id="sel-fb" class="sel-fb" hidden>✎ 反馈</button>
 
-  <!-- 文章数据：每篇一个文件 -->
-  <script src="data/articles/taohuayuanji.js"></script>
+  <!-- 反馈表单 -->
+  <dialog id="fbdlg">
+    <form id="fbform" method="dialog">
+      <h3>提交反馈</h3>
+      <p id="fb-where" class="fb-where"></p>
+      <label>选中的内容
+        <textarea id="fb-quote" rows="2"></textarea>
+      </label>
+      <div class="kinds" id="fb-kinds">
+        <label><input type="radio" name="kind" value="注释有误" checked /> 注释有误</label>
+        <label><input type="radio" name="kind" value="译文不准" /> 译文不准</label>
+        <label><input type="radio" name="kind" value="分词不当" /> 分词不当</label>
+        <label><input type="radio" name="kind" value="原文有误" /> 原文有误</label>
+        <label><input type="radio" name="kind" value="其他" /> 其他</label>
+      </div>
+      <label>说明（希望怎么改）
+        <textarea id="fb-text" rows="4" placeholder="例如：这里的“具”应解释为……"></textarea>
+      </label>
+      <div class="dlg-actions">
+        <button type="button" id="fb-cancel" class="ghost">取消</button>
+        <button type="submit" id="fb-submit" class="primary">保存反馈</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="data/catalog.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>
