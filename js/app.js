@@ -28,15 +28,28 @@
     return Object.assign({ text, gloss }, opts || {});
   }
 
+  // 注音：py 按意群里的汉字逐字对齐，空格分隔；不注音的字写 "-"。
+  // 例：["勍敌之人", …, {py:"qíng - - -"}] 只在“勍”上注音。标点不占位。
+  const HAN = /[\u3400-\u9fff\u{20000}-\u{3ffff}]/u;
+  function pyPairs(text, py) {
+    const chars = Array.from(text), parts = py.trim().split(/\s+/);
+    const han = chars.filter((c) => HAN.test(c));
+    if (parts.length !== han.length) return null;
+    let k = 0;
+    return chars.map((c) => [c, HAN.test(c) ? parts[k++] : "-"]);
+  }
   function rubyHTML(text, py) {
     if (!py) return esc(text);
-    const chars = Array.from(text);
-    const parts = py.trim().split(/\s+/);
-    if (parts.length === chars.length)
-      return chars.map((c, i) => `<ruby>${esc(c)}<rt>${esc(parts[i])}</rt></ruby>`).join("");
-    if (parts.length === 1 && chars.length > 1)
-      return esc(chars.slice(0, -1).join("")) + `<ruby>${esc(chars[chars.length - 1])}<rt>${esc(py)}</rt></ruby>`;
-    return `<ruby>${esc(text)}<rt>${esc(py)}</rt></ruby>`;
+    const pairs = pyPairs(text, py);
+    if (!pairs) return `<ruby>${esc(text)}<rt>${esc(py)}</rt></ruby>`; // 未对齐的旧数据：整体注
+    return pairs.map(([c, p]) => (p === "-" ? esc(c) : `<ruby>${esc(c)}<rt>${esc(p)}</rt></ruby>`)).join("");
+  }
+  function pyLabel(text, py) {
+    const pairs = pyPairs(text, py);
+    if (!pairs) return py;
+    const on = pairs.filter(([, p]) => p !== "-");
+    if (on.length === pairs.filter(([c]) => HAN.test(c)).length) return on.map(([, p]) => p).join(" ");
+    return on.map(([c, p]) => c + " " + p).join("　");
   }
 
   let tokens = [];
@@ -201,7 +214,7 @@
 
   function tipHTML(t, id) {
     let h = `<div><span class="t-word">${esc(t.text)}</span>`;
-    if (t.py) h += `<span class="t-py">${esc(t.py)}</span>`;
+    if (t.py) h += `<span class="t-py">${esc(pyLabel(t.text, t.py))}</span>`;
     if (t.tag) h += `<span class="t-tag" data-tag="${esc(t.tag)}">${esc(t.tag)}</span>`;
     h += `</div><div class="t-gloss">${esc(t.gloss)}</div>`;
     if (t.note) h += `<div class="t-note">${esc(t.note)}</div>`;
