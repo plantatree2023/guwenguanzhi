@@ -2,7 +2,10 @@
 // 1) 原文（去标点）与维基文库底本逐字一致  2) 每个意群都有释义  3) 每句都有译文
 const fs = require("fs"), path = require("path");
 const root = path.join(__dirname, "..");
-const strip = (s) => s.replace(/[，。、；：？！“”‘’「」《》〈〉（）()·—…\s,.;:?!"']/g, "");
+// 异体字 / 通行写法归一（底本用字 → 通行字）
+const VARIANTS = [["髣髴", "仿佛"], ["衣著", "衣着"], ["馀", "余"]];
+const normv = (s) => VARIANTS.reduce((a, [x, y]) => a.split(x).join(y), s);
+const strip = (s) => normv(s).replace(/[，。、；：？！“”‘’「」《》〈〉（）()·—…\s,.;:?!"']/g, "");
 let bad = 0;
 for (const id of process.argv.slice(2)) {
   global.window = {};
