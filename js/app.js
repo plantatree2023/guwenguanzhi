@@ -15,7 +15,7 @@
 
   // 目录扁平化：id -> {id, src, title, juan, juanIdx}
   const FLAT = [];
-  CATALOG.forEach((j, ji) => j.items.forEach(([id, src, title]) => FLAT.push({ id, src, title, juan: j.juan, ji })));
+  CATALOG.forEach((j, ji) => j.items.forEach(([id, src, title, author]) => FLAT.push({ id, src, title, author, juan: j.juan, ji })));
   const META = new Map(FLAT.map((x) => [x.id, x]));
 
   let current = null; // 当前文章 id
@@ -85,7 +85,7 @@
       <div class="article-head">
         <div class="juan">${esc(meta ? meta.juan : a.juan)}${meta ? ` · 第 ${meta.id.split("-")[1] * 1} 篇` : ""}</div>
         <h1>${esc(a.title)}</h1>
-        <div class="byline">${a.source ? esc(a.source) + "　" : ""}${a.dynasty ? `〔${esc(a.dynasty)}〕` : ""}${esc(a.author || "")}</div>
+        <div class="byline">${a.source ? esc(a.source) + "　" : ""}${a.dynasty ? `〔${esc(a.dynasty)}〕` : ""}${esc(a.author || (meta && meta.author) || "")}</div>
       </div>
       <div class="intro">
         ${a.intro.author ? `<section><h3>${a.intro.authorLabel ? esc(a.intro.authorLabel) : "作者"}</h3><p>${esc(a.intro.author)}</p></section>` : ""}
@@ -117,7 +117,7 @@
     const m = META.get(id);
     document.title = "古文观止 · 文白对照";
     app.innerHTML = `<div class="article-head"><div class="juan">${esc(m ? m.juan : "")}</div>
-      <h1>${esc(m ? m.title : "未找到")}</h1><div class="byline">${esc(m ? m.src : "")}</div></div>
+      <h1>${esc(m ? m.title : "未找到")}</h1><div class="byline">${esc(m ? m.src + "　" + (m.author || "") : "")}</div></div>
       <p style="text-align:center;color:var(--muted)">这一篇还在制作中。<a href="#">返回目录</a></p>`;
   }
 
@@ -126,13 +126,13 @@
   function tocHTML(q, onlyDone) {
     q = (q || "").trim();
     return CATALOG.map((j) => {
-      const items = j.items.filter(([id, src, title]) => (!onlyDone || DONE.has(id)) && (!q || title.includes(q) || src.includes(q)));
+      const items = j.items.filter(([id, src, title, au]) => (!onlyDone || DONE.has(id)) && (!q || title.includes(q) || src.includes(q) || (au || "").includes(q)));
       if (!items.length) return "";
       const n = j.items.filter(([id]) => DONE.has(id)).length;
       return `<div class="toc-juan"><h4>${esc(j.juan)}<small>${n}/${j.items.length}</small></h4>${items
-        .map(([id, src, title]) => {
+        .map(([id, src, title, au]) => {
           const d = DONE.has(id);
-          return `<a class="toc-item${d ? " done" : ""}${id === current ? " cur" : ""}" href="#${id}"><span class="src">${esc(src)}</span>${esc(title)}${d ? "" : '<span class="soon">待做</span>'}</a>`;
+          return `<a class="toc-item${d ? " done" : ""}${id === current ? " cur" : ""}" href="#${id}"><span class="src">${esc(src)}</span><span class="tt">${esc(title)}<small>${esc(au || "")}</small></span>${d ? "" : '<span class="soon">待做</span>'}</a>`;
         })
         .join("")}</div>`;
     }).join("") || `<p class="fb-empty">没有找到</p>`;
@@ -205,6 +205,7 @@
     if (t.tag) h += `<span class="t-tag" data-tag="${esc(t.tag)}">${esc(t.tag)}</span>`;
     h += `</div><div class="t-gloss">${esc(t.gloss)}</div>`;
     if (t.note) h += `<div class="t-note">${esc(t.note)}</div>`;
+    if (t.wu) h += `<div class="t-wu"><b>原注</b>${esc(t.wu)}</div>`;
     const seen = new Set([t.gloss]);
     const others = (index.get(t.text) || []).filter((o) => o.id !== id && !seen.has(o.gloss) && seen.add(o.gloss));
     if (others.length)
