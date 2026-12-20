@@ -6,7 +6,7 @@ p = "data/catalog.js"
 s = open(p, encoding="utf8").read()
 m = re.search(r"window\.GWGZ\.done = (\[.*?\]);", s, re.S)
 done = set(re.findall(r'"([^"]+)"', m.group(1))) | set(ok)
-order = re.findall(r'\["(j\d+-\d+)"', s)
+order = list(dict.fromkeys(re.findall(r'\["(j\d+-\d+)", "', s[: m.start()])))
 lst = ", ".join(f'"{i}"' for i in order if i in done)
 s = s[: m.start()] + f"window.GWGZ.done = [{lst}];" + s[m.end():]
 open(p, "w", encoding="utf8").write(s)
