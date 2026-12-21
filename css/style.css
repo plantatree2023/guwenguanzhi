@@ -248,6 +248,7 @@ dialog#fbdlg::backdrop { background: rgba(40, 30, 20, .35); }
 .fb-item .kind { background: var(--accent-soft); color: var(--accent); padding: 0 6px; border-radius: 3px; }
 .fb-item .quote { margin: 6px 0 4px; padding-left: 8px; border-left: 3px solid var(--line); font-size: 15px; }
 .fb-item .text { white-space: pre-wrap; }
+.fb-item .ops a.gh { margin-left: auto; font-size: 13px; color: var(--accent); }
 .fb-item .ops { margin-top: 6px; display: flex; gap: 8px; justify-content: flex-end; }
 .fb-item .ops button, .fb-item .ops a { font: inherit; font-size: 12px; border: 1px solid var(--line); background: none; border-radius: 4px; padding: 2px 8px; cursor: pointer; color: var(--muted); text-decoration: none; }
 .fb-item .ops button:hover { color: var(--accent); border-color: var(--accent); }

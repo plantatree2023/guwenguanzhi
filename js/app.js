@@ -13,6 +13,28 @@
   const esc = (s) =>
     String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+  // 部署到 claude.ai 以外（如 GitHub Pages）时，反馈提交为该仓库的 GitHub Issue。
+  // 可在 index.html 的 <meta name="gwgz:issues-repo"> 里改成别的仓库（owner/repo）。
+  const ISSUES_REPO = ((document.querySelector('meta[name="gwgz:issues-repo"]') || {}).content || "").trim();
+  function issueUrl(rec) {
+    if (!ISSUES_REPO) return "";
+    const title = `[反馈] 《${rec.title}》第${rec.s}句 ${rec.side}：${rec.kind}`;
+    const lines = [
+      `**篇目**：《${rec.title}》（${rec.article}）　第 ${rec.s} 句 · ${rec.side}`,
+      `**类型**：${rec.kind}`,
+      "",
+      "**选中的内容**",
+      "> " + (rec.quote || "（无）").replace(/\n/g, "\n> "),
+    ];
+    if (rec.gloss) lines.push("", `**当时的释义**：${rec.gloss}`);
+    lines.push("", "**说明**", rec.text || "（无）", "", `页面：${location.origin}${location.pathname}#${rec.article}`, "");
+    const meta = { article: rec.article, s: rec.s, side: rec.side, kind: rec.kind, quote: rec.quote, gloss: rec.gloss, text: rec.text, at: rec.at };
+    lines.push("<!-- gwgz-feedback " + JSON.stringify(meta).replace(/--/g, "\\u002d\\u002d") + " -->");
+    let body = lines.join("\n");
+    if (body.length > 6000) body = body.slice(0, 6000);
+    return `https://github.com/${ISSUES_REPO}/issues/new?` + new URLSearchParams({ title, body, labels: "feedback" }).toString();
+  }
+
   // 目录扁平化：id -> {id, src, title, juan, juanIdx}
   const FLAT = [];
   CATALOG.forEach((j, ji) => j.items.forEach(([id, src, title, author]) => FLAT.push({ id, src, title, author, juan: j.juan, ji })));
@@ -369,6 +391,8 @@
     $("fb-text").value = "";
     const def = ctx.side === "译文" ? "译文不准" : ctx.gloss ? "注释有误" : "分词不当";
     dlg.querySelectorAll('input[name="kind"]').forEach((r) => (r.checked = r.value === def));
+    $("fb-submit").textContent = store.mode !== "db" && ISSUES_REPO ? "提交到 GitHub" : "保存反馈";
+    $("fb-gh-hint").hidden = !(store.mode !== "db" && ISSUES_REPO);
     if (dlg.showModal) dlg.showModal(); else dlg.setAttribute("open", "");
     setTimeout(() => $("fb-text").focus(), 30);
   }
@@ -393,12 +417,15 @@
       ts: now.getTime(),
     };
     if (!rec.text && !rec.quote) return;
+    // 不在 claude.ai 里：先同步打开 GitHub 新建 Issue 页（必须在点击当下打开，否则会被拦截弹窗）
+    const gh = store.mode !== "db" ? issueUrl(rec) : "";
+    if (gh) window.open(gh, "_blank", "noopener");
     $("fb-submit").disabled = true;
     try {
       await store.add(rec);
       dlg.close();
       getSelection().removeAllRanges();
-      toast(store.mode === "db" ? "已保存反馈" : "已保存在本机浏览器");
+      toast(store.mode === "db" ? "已保存反馈" : gh ? "已打开 GitHub，请在新页面点“Submit new issue”（没弹出就到“反馈”列表点“提交到 GitHub”）" : "已保存在本机浏览器");
     } catch (err) {
       toast("保存失败：" + (err && (err.message || err.code) || "未知错误"));
     } finally {
@@ -460,7 +487,11 @@
   let fbScope = "this";
   function renderFbList() {
     $("fb-store").textContent =
-      store.mode === "db" ? "反馈保存在本页面的数据库中，Claude 可以直接读取并据此修改。" : "当前反馈只保存在本机浏览器里；在 claude.ai 打开本页时会同步到数据库。";
+      store.mode === "db"
+        ? "反馈保存在本页面的数据库中，Claude 可以直接读取并据此修改。"
+        : ISSUES_REPO
+        ? "反馈以 GitHub Issue 提交到仓库（需登录 GitHub 并在打开的页面点提交）；下面是本机浏览器里留的副本。"
+        : "当前反馈只保存在本机浏览器里；在 claude.ai 打开本页时会同步到数据库。";
     let list = store.items.slice().sort((a, b) => b.ts - a.ts);
     if (fbScope === "this") list = list.filter((x) => x.article === current);
     if (!list.length) {
@@ -474,7 +505,7 @@
         ${x.quote ? `<div class="quote">${esc(x.quote)}</div>` : ""}
         ${x.gloss ? `<div class="meta">现释义：${esc(x.gloss)}</div>` : ""}
         ${x.text ? `<div class="text">${esc(x.text)}</div>` : ""}
-        <div class="ops"><button data-fbtoggle="${esc(x._id)}">${x.status === "done" ? "标为未处理" : "标为已处理"}</button><button data-fbdel="${esc(x._id)}">删除</button></div>
+        <div class="ops"><button data-fbtoggle="${esc(x._id)}">${x.status === "done" ? "标为未处理" : "标为已处理"}</button><button data-fbdel="${esc(x._id)}">删除</button>${store.mode !== "db" && ISSUES_REPO && x._id.startsWith("l") ? `<a class="gh" href="${esc(issueUrl(x))}" target="_blank" rel="noopener">提交到 GitHub</a>` : ""}</div>
       </div>`
       )
       .join("");
